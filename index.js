@@ -99,8 +99,12 @@ export function apply(ctx, config = {}) {
     if (typeof dispose === 'function') ctx.effect?.(() => dispose)
   }
 
-  const webServer = ctx.get?.('webServer')
-  if (webServer !== undefined && typeof webServer.register === 'function') {
+  // The panel's routes need the HTTP transport, whose service activates only
+  // after its listener binds. Sibling rows mount concurrently, so reading it
+  // once at apply time can observe `undefined` and silently skip the routes;
+  // declaring the dependency mounts this part when the service is active.
+  const mountStateRoutes = (webServer) => {
+    if (webServer === undefined || typeof webServer.register !== 'function') return
     // These routes bypass the host's authenticated /api channel, so they only
       // reach directories the harness already knows about: registered
       // workspaces plus the last research directory this plugin touched.
@@ -127,6 +131,13 @@ export function apply(ctx, config = {}) {
         pubmedKeySet: (await readPubmedKey(ctx)) !== undefined,
       })
       ctx.effect?.(() => registerStateRoutes({ webServer, logger, allowedRoots, configInfo }))
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (inner) => mountStateRoutes(inner.get('webServer')))
+  } else {
+    // A host without `ctx.inject` keeps the previous best-effort behaviour.
+    mountStateRoutes(ctx.get?.('webServer'))
   }
 }
 
